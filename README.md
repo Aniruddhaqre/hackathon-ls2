@@ -2,7 +2,7 @@
 
 **SERP_Intel** is an on-demand competitive SEO intelligence tool built for agencies, pitch teams, and business stakeholders who need fast, presentation-ready insight into how a client stacks up against rivals across a defined keyword universe.
 
-Configure a client domain, up to four competitors, a target geography, and a keyword list — then receive a full competitive footprint analysis with ranking distribution, search volume metrics, SERP feature intelligence, AI-generated strategic recommendations, and a client-ready PDF export.
+Configure a client domain, up to four competitors, a target geography, and a keyword list — then receive a full competitive footprint analysis with ranking distribution, search volume metrics, SERP feature intelligence, AI-generated strategic recommendations, and a client-ready PDF export. Sign in with Google to automatically save every run to your personal history and revisit complete dashboard snapshots anytime.
 
 ---
 
@@ -18,8 +18,12 @@ Configure a client domain, up to four competitors, a target geography, and a key
 - [Tech Stack](#tech-stack)
 - [Project Structure](#project-structure)
 - [Getting Started](#getting-started)
+- [Supabase Setup](#supabase-setup)
 - [Configuration](#configuration)
+- [Pages & Routes](#pages--routes)
 - [Usage Guide](#usage-guide)
+- [Authentication & History](#authentication--history)
+- [Database Schema](#database-schema)
 - [API Reference](#api-reference)
 - [Deployment Notes](#deployment-notes)
 - [Roadmap Considerations](#roadmap-considerations)
@@ -38,14 +42,15 @@ SEO competitive analysis is a core deliverable for agencies pitching new busines
 | **Weak narrative for stakeholders** | Raw rank tables don't translate into strategic recommendations executives can act on |
 | **High demo cost** | Running live API queries during sales demos burns credits and requires credentials on every machine |
 | **No single competitive view** | Comparing one client against 3–4 competitors across dozens of keywords requires manual pivot tables |
+| **Lost analysis work** | One-off reports disappear after the browser tab closes — no persistent record of past pitch analyses |
 
-**SERP_Intel** addresses these gaps by collapsing the workflow into a single dashboard: input targets → run analysis → review metrics → export a PDF — in minutes, not days.
+**SERP_Intel** addresses these gaps by collapsing the workflow into a single dashboard: sign in → input targets → run analysis → review metrics → export a PDF — with every run saved to your history for future reference.
 
 ---
 
 ## Our Approach
 
-SERP_Intel follows a **configure → aggregate → visualize → recommend** pipeline:
+SERP_Intel follows a **configure → aggregate → visualize → recommend → persist** pipeline:
 
 1. **Configure** — Define the client domain, up to four competitor domains, a geographic market, and a keyword universe (typed, pasted, or uploaded via CSV).
 
@@ -59,7 +64,9 @@ SERP_Intel follows a **configure → aggregate → visualize → recommend** pip
 
 6. **Export** — Produce a branded PDF report suitable for pitch decks and client deliverables.
 
-The design prioritizes **speed for pitch scenarios** over deep historical tracking. Every analysis is a self-contained snapshot — ideal for prospect evaluations, quarterly business reviews, and internal strategy sessions.
+7. **Persist** — When signed in with Google, automatically save the complete analysis payload (API results + AI insights) to Supabase so users can revisit any past run from the History tab.
+
+The design prioritizes **speed for pitch scenarios** while giving each user a **personal archive of competitive snapshots** — ideal for prospect evaluations, quarterly business reviews, and comparing analyses over time.
 
 ---
 
@@ -79,6 +86,7 @@ The design prioritizes **speed for pitch scenarios** over deep historical tracki
 - **Legacy SERP mindset** — Many platforms still center on "position 1–10" without bucketed visibility analysis or AI Overview prevalence tracking.
 - **Analysis ≠ narrative** — Dashboards show numbers; they rarely produce the "so what?" paragraph a VP of Marketing needs.
 - **Demo friction** — Sales teams can't easily demo competitive intelligence without live subscriptions and API access on every laptop.
+- **No pitch-run archive** — Ad-hoc competitive analyses for prospects are rarely stored in a retrievable, replayable format.
 
 ---
 
@@ -94,7 +102,9 @@ The design prioritizes **speed for pitch scenarios** over deep historical tracki
 | **Pitch/demo mode** | Mock Mode — zero API cost | Requires live subscription |
 | **Keyword import** | CSV upload + textarea | CSV in some tools, not pitch-focused |
 | **Client deliverable** | One-click PDF export | Manual screenshot/PDF assembly |
-| **Setup complexity** | Single-page app, one API route | Multi-module SaaS onboarding |
+| **User accounts** | Google Sign-In via Supabase | Per-tool subscriptions |
+| **Run history** | Full dashboard snapshots saved per user | Often none for ad-hoc reports |
+| **Setup complexity** | Single-page app, focused API routes | Multi-module SaaS onboarding |
 
 ### Core advantages
 
@@ -106,7 +116,9 @@ The design prioritizes **speed for pitch scenarios** over deep historical tracki
 
 4. **Volume-weighted prioritization** — Search volume, competition, and CPC are attached to every keyword row so teams focus on high-impact terms first.
 
-5. **Graceful degradation** — Mock Mode for demos, template insights when Gemini is unavailable, and clear error hints when DataForSEO credentials are missing.
+5. **Persistent run history** — Every signed-in analysis is stored with the full API response and AI insights, so you can reopen any past dashboard without re-running expensive SERP queries.
+
+6. **Graceful degradation** — Mock Mode for demos, template insights when Gemini is unavailable, guest analysis without login, and clear error hints when credentials are missing.
 
 ---
 
@@ -164,113 +176,118 @@ Three narrative blocks translate data into decisions:
 | Competitive summary write-up | ~1–2 hours analyst time | ~5 seconds (AI insights) | **~99% time reduction** |
 | Client-ready PDF report | ~30–60 min formatting | One-click export | **Instant deliverable** |
 | Sales demo preparation | Requires live tool access + data setup | Mock Mode, zero API cost | **Zero-friction demos** |
+| Revisiting a past pitch analysis | Re-run all queries or find old PDF | One click in History tab | **Instant replay** |
 
 ---
 
 ## Architecture Overview
 
 ```
-┌─────────────────────────────────────────────────────────────────────┐
-│                         Browser (React 19)                          │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────────────────┐  │
-│  │ ConfigLaunch │  │  Dashboard   │  │  ExportButton (jsPDF)    │  │
-│  │ pad + CSV    │  │  Components  │  │  Client-side PDF gen     │  │
-│  └──────┬───────┘  └──────▲───────┘  └──────────────────────────┘  │
-│         │                 │                                         │
-│         │    POST /api/analyze (JSON)                               │
-└─────────┼─────────────────┼─────────────────────────────────────────┘
-          │                 │
-          ▼                 │
-┌─────────────────────────────────────────────────────────────────────┐
-│                    Next.js 15 App Router (Server)                   │
-│  ┌──────────────────────────────────────────────────────────────┐   │
-│  │                   app/api/analyze/route.js                   │   │
-│  │  1. Parse & validate inputs                                  │   │
-│  │  2. Fetch SERP per keyword ──► DataForSEO (or mock-data.js)  │   │
-│  │  3. Process ranks & SERP features ──► serp-processor.js      │   │
-│  │  4. Batch search volume ──► DataForSEO                       │   │
-│  │  5. Aggregate & chart data ──► serp-processor.js             │   │
-│  │  6. Generate insights ──► llm-insights.js (Gemini)           │   │
-│  │  7. Return unified JSON response                             │   │
-│  └──────────────────────────────────────────────────────────────┘   │
-└─────────────────────────────────────────────────────────────────────┘
-          │                              │
-          ▼                              ▼
-┌──────────────────┐          ┌──────────────────┐
-│   DataForSEO     │          │  Google Gemini   │
-│  SERP Live API   │          │  (optional LLM)  │
-│  Search Volume   │          │                  │
-└──────────────────┘          └──────────────────┘
+┌──────────────────────────────────────────────────────────────────────────┐
+│                           Browser (React 19)                             │
+│  ┌─────────────┐  ┌──────────────┐  ┌─────────────┐  ┌───────────────┐  │
+│  │ AuthButton  │  │ ConfigLaunch │  │ HistoryPanel│  │ ExportButton  │  │
+│  │ Google OAuth│  │ pad + CSV    │  │ (past runs) │  │ (jsPDF)       │  │
+│  └──────┬──────┘  └──────┬───────┘  └──────▲──────┘  └───────────────┘  │
+│         │                │                  │                             │
+│         │         POST /api/analyze         GET /api/history              │
+└─────────┼────────────────┼──────────────────┼─────────────────────────────┘
+          │                │                  │
+          ▼                ▼                  ▼
+┌──────────────────────────────────────────────────────────────────────────┐
+│                      Next.js 15 App Router (Server)                      │
+│  ┌────────────────┐  ┌──────────────────────────────────────────────┐  │
+│  │ middleware.js  │  │              API Routes                       │  │
+│  │ Session refresh│  │  POST /api/analyze  — run + save history      │  │
+│  └────────────────┘  │  GET  /api/history  — list user's runs        │  │
+│  ┌────────────────┐  │  GET  /api/history/[id] — full run snapshot   │  │
+│  │ /auth/callback │  │  DELETE /api/history/[id] — remove a run      │  │
+│  │ OAuth redirect │  └──────────────────────────────────────────────┘  │
+│  └────────────────┘                                                     │
+└──────────────────────────────────────────────────────────────────────────┘
+          │                    │                         │
+          ▼                    ▼                         ▼
+┌──────────────────┐  ┌──────────────────┐    ┌──────────────────┐
+│    Supabase      │  │   DataForSEO     │    │  Google Gemini   │
+│  Auth (Google)   │  │  SERP Live API   │    │  (optional LLM)  │
+│  PostgreSQL +    │  │  Search Volume   │    │                  │
+│  Row Level Sec.  │  │                  │    │                  │
+└──────────────────┘  └──────────────────┘    └──────────────────┘
 ```
 
 ### Layer responsibilities
 
 | Layer | Location | Responsibility |
 |-------|----------|---------------|
-| **Presentation** | `app/page.js`, `components/` | User input, loading states, charts, tables, PDF trigger |
-| **API Gateway** | `app/api/analyze/route.js` | Request validation, orchestration, error handling |
+| **Presentation** | `app/(marketing)/`, `app/app/`, `components/` | Landing, tutorial, tool dashboard, charts, history |
+| **Marketing** | `components/marketing/` | Landing sections, site header/footer, tutorial content |
+| **Auth** | `components/AuthProvider.js`, `middleware.js`, `app/auth/callback/` | Google OAuth session management |
+| **API Gateway** | `app/api/analyze/`, `app/api/history/` | Analysis orchestration, history CRUD |
+| **Persistence** | `lib/save-analysis-run.js`, Supabase | Store full analysis snapshots per user |
 | **SERP Processing** | `lib/serp-processor.js` | Rank extraction, bucket classification, aggregation |
 | **External Data** | `lib/dataforseo-client.js` | DataForSEO SERP + search volume API calls |
 | **Mock Data** | `lib/mock-data.js` | Deterministic SERP/volume data for demos |
 | **AI Insights** | `lib/llm-insights.js` | Gemini prompt + template fallback |
 | **PDF Export** | `lib/pdf-report.js` | Branded client deliverable generation |
-| **Shared Utils** | `lib/constants.js` | Domain normalization, keyword parsing, CSV import, location codes |
+| **Shared Utils** | `lib/constants.js` | Domain normalization, keyword/CSV parsing, locations |
+| **Supabase Clients** | `lib/supabase/` | Browser, server, and middleware Supabase clients |
 
 ---
 
 ## Data Flow
 
+### Analysis pipeline
+
 ```
 User Input
   │
-  ├─ Client domain          ──► normalizeDomain()
+  ├─ Client domain           ──► normalizeDomain()
   ├─ Competitor domains (≤4) ──► normalizeDomain()
-  ├─ Location code          ──► DataForSEO location_code
-  ├─ Keywords (text/CSV)    ──► parseKeywords() / parseCsvKeywords()
-  └─ Mock Mode flag         ──► Route to mock or live data
+  ├─ Location code           ──► DataForSEO location_code
+  ├─ Keywords (text/CSV)     ──► parseKeywords() / parseCsvKeywords()
+  └─ Mock Mode flag          ──► Route to mock or live data
   │
   ▼
 For each keyword ──────────────────────────────────────────────┐
   │                                                             │
-  ├─ [Live]  fetchSerpData() ──► DataForSEO SERP Live Advanced│
-  ├─ [Mock]  buildMockSerpItems() ──► Deterministic local data │
-  │                                                             │
-  ▼                                                             │
-extractSerpItems() ──► Raw SERP items array                    │
+  ├─ [Live]  fetchSerpData() ──► DataForSEO SERP Live Advanced │
+  ├─ [Mock]  buildMockSerpItems() ──► Deterministic local data  │
   │                                                             │
   ▼                                                             │
 processKeywordResult()                                          │
-  ├─ extractOrganicRanks() ──► Best rank per tracked domain    │
-  └─ extractFeatureFlags() ──► AI Overview + Featured Snippet  │
-  │                                                             │
-  ▼                                                             │
-Keyword row: { keyword, ranks, hasAiOverview, snippetOwner }   │
+  ├─ extractOrganicRanks() ──► Best rank per tracked domain     │
+  └─ extractFeatureFlags() ──► AI Overview + Featured Snippet   │
   │◄────────────────────────────────────────────────────────────┘
   │
   ▼
-fetchSearchVolume() (batch) ──► Volume, competition, CPC per keyword
+fetchSearchVolume() (batch) ──► Volume, competition, CPC
   │
   ▼
-aggregateResults()
-  ├─ Bucket counts per domain (6 visibility tiers)
-  ├─ Top 1 share percentages
-  ├─ Total AI Overview count
-  └─ Featured Snippet leaderboard
-  │
-  ▼
-computeVolumeMetrics()
-  ├─ Total monthly volume
-  ├─ Average volume per keyword
-  └─ Top 10 keywords by volume (chart data)
-  │
-  ▼
-generateInsights() ──► Gemini API or template fallback
+aggregateResults() + computeVolumeMetrics() + generateInsights()
   │
   ▼
 JSON Response ──► Dashboard renders charts, tables, insight cards
   │
+  ├─ [Signed in] saveAnalysisRun() ──► Supabase analysis_runs table
+  └─ ExportButton ──► pdf-report.js ──► Downloadable PDF
+```
+
+### History replay pipeline
+
+```
+History Tab
+  │
   ▼
-ExportButton ──► pdf-report.js ──► Downloadable PDF
+GET /api/history ──► List run summaries (client, keywords, date, volume)
+  │
+  ▼
+User clicks a run
+  │
+  ▼
+GET /api/history/[id] ──► Full results JSONB from Supabase
+  │
+  ▼
+AnalysisResults component ──► Complete dashboard restored (charts, AI insights, PDF export)
 ```
 
 ---
@@ -286,6 +303,8 @@ ExportButton ──► pdf-report.js ──► Downloadable PDF
 | **Icons** | [Lucide React](https://lucide.dev/) | Consistent iconography |
 | **HTTP Client** | [Axios](https://axios-http.com/) | DataForSEO API requests |
 | **PDF Generation** | [jsPDF](https://github.com/parallax/jsPDF) + [jsPDF-AutoTable](https://github.com/simonbengtsson/jsPDF-AutoTable) | Client-side report export |
+| **Auth & Database** | [Supabase](https://supabase.com/) | Google OAuth, PostgreSQL, Row Level Security |
+| **Supabase SSR** | [@supabase/ssr](https://supabase.com/docs/guides/auth/server-side/nextjs) | Cookie-based auth in Next.js |
 | **SERP Data** | [DataForSEO](https://dataforseo.com/) | Live Google SERP + search volume |
 | **AI Insights** | [Google Gemini](https://ai.google.dev/) | Strategic narrative generation |
 | **Language** | JavaScript (ES Modules) | No TypeScript — fast iteration |
@@ -297,32 +316,69 @@ ExportButton ──► pdf-report.js ──► Downloadable PDF
 ```
 SERP_Intel/
 ├── app/
+│   ├── (marketing)/
+│   │   ├── layout.js               # Marketing shell (header + footer)
+│   │   ├── page.js                 # Landing page (/)
+│   │   └── tutorial/
+│   │       └── page.js             # Tutorial guide (/tutorial)
+│   ├── app/
+│   │   └── page.js                 # Tool dashboard (/app)
 │   ├── api/
-│   │   └── analyze/
-│   │       └── route.js          # POST endpoint — orchestrates full analysis
-│   ├── globals.css               # Tailwind base + custom styles
-│   ├── layout.js                 # Root layout and metadata
-│   └── page.js                   # Main dashboard page
+│   │   ├── analyze/
+│   │   │   └── route.js            # POST — run analysis + auto-save history
+│   │   └── history/
+│   │       ├── route.js            # GET — list user's saved runs
+│   │       └── [id]/
+│   │           └── route.js        # GET/DELETE — single run
+│   ├── auth/
+│   │   └── callback/
+│   │       └── route.js            # Google OAuth redirect handler
+│   ├── globals.css
+│   └── layout.js                   # Root layout + AuthProvider
 ├── components/
-│   ├── ConfigLaunchpad.js        # Input form (domains, location, keywords, CSV)
-│   ├── MockModeToggle.js         # Live vs. mock data switch
-│   ├── MetricsRibbon.js          # Top KPI cards
-│   ├── SearchVolumeChart.js      # Top keywords by volume bar chart
-│   ├── DistributionChart.js      # Visibility bucket stacked chart
-│   ├── BucketSummaryTable.js     # Bucket counts per domain
-│   ├── KeywordDataGrid.js        # Per-keyword position matrix
-│   ├── InsightCard.js            # AI-generated strategic insights
-│   └── ExportButton.js           # PDF download trigger
+│   ├── marketing/
+│   │   ├── SiteHeader.js           # Nav: Home, Tutorial, Launch App
+│   │   ├── SiteFooter.js
+│   │   ├── HeroSection.js          # Landing page sections
+│   │   ├── PainSection.js
+│   │   ├── BeforeAfterSection.js
+│   │   ├── HowItWorksSection.js
+│   │   ├── FeaturesSection.js
+│   │   ├── AudienceSection.js
+│   │   ├── CtaSection.js
+│   │   └── TutorialContent.js      # Tutorial page body
+│   ├── AnalysisResults.js          # Reusable dashboard (live + historical runs)
+│   ├── AuthButton.js               # Google sign-in / sign-out
+│   ├── AuthProvider.js             # Auth context + session state
+│   ├── BucketSummaryTable.js
+│   ├── ConfigLaunchpad.js          # Input form + CSV upload
+│   ├── DistributionChart.js
+│   ├── ExportButton.js
+│   ├── HistoryPanel.js             # History list + run detail view
+│   ├── InsightCard.js
+│   ├── KeywordDataGrid.js
+│   ├── MetricsRibbon.js
+│   ├── MockModeToggle.js
+│   └── SearchVolumeChart.js
 ├── lib/
-│   ├── constants.js              # Shared utils, locations, keyword/CSV parsing
-│   ├── dataforseo-client.js      # DataForSEO API integration
-│   ├── serp-processor.js         # Rank extraction, aggregation, chart data
-│   ├── mock-data.js              # Deterministic demo data generator
-│   ├── llm-insights.js           # Gemini + template insight generation
-│   └── pdf-report.js             # Branded PDF report builder
-├── .env.example                  # Environment variable template
+│   ├── supabase/
+│   │   ├── client.js               # Browser Supabase client
+│   │   ├── server.js               # Server Supabase client (API routes)
+│   │   └── middleware.js           # Session refresh helper
+│   ├── constants.js                # Utils, locations, keyword/CSV parsing
+│   ├── dataforseo-client.js
+│   ├── llm-insights.js
+│   ├── mock-data.js
+│   ├── pdf-report.js
+│   ├── save-analysis-run.js        # Persist run to Supabase
+│   └── serp-processor.js
+├── supabase/
+│   └── migrations/
+│       └── 001_analysis_runs.sql   # Database schema + RLS policies
+├── middleware.js                   # Auth cookie refresh on every request
+├── .env.example
 ├── .gitignore
-├── jsconfig.json                 # Path aliases (@/*)
+├── jsconfig.json
 ├── next.config.js
 ├── package.json
 ├── postcss.config.js
@@ -338,8 +394,10 @@ SERP_Intel/
 
 - **Node.js** 18.x or later
 - **npm** (included with Node.js)
+- **Supabase project** (for auth + history) — [supabase.com](https://supabase.com/)
 - **DataForSEO account** (for live mode) — [dataforseo.com](https://dataforseo.com/)
 - **Google Gemini API key** (optional, for AI insights) — [ai.google.dev](https://ai.google.dev/)
+- **Google Cloud OAuth credentials** (for Google Sign-In) — [console.cloud.google.com](https://console.cloud.google.com/)
 
 ### Installation
 
@@ -360,10 +418,17 @@ cp .env.example .env
 Edit `.env` with your credentials:
 
 ```env
+# DataForSEO (live SERP + search volume)
 DATAFORSEO_LOGIN=your_login
 DATAFORSEO_PASSWORD=your_password
+
+# Google Gemini (AI insights — optional, template fallback if missing)
 GEMINI_API_KEY=your_gemini_key
 GEMINI_MODEL=gemini-2.0-flash
+
+# Supabase (auth + history — required for sign-in and run persistence)
+NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=your_anon_key
 ```
 
 | Variable | Required | Description |
@@ -372,6 +437,10 @@ GEMINI_MODEL=gemini-2.0-flash
 | `DATAFORSEO_PASSWORD` | Live mode only | DataForSEO API password |
 | `GEMINI_API_KEY` | Optional | Enables AI-generated insights; template fallback used if missing |
 | `GEMINI_MODEL` | Optional | Gemini model ID (default: `gemini-2.0-flash`) |
+| `NEXT_PUBLIC_SUPABASE_URL` | Auth + history | Supabase project URL |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Auth + history | Supabase anonymous/public API key |
+
+> **Note:** `.env` is gitignored. Never commit secrets. Use `.env.example` as the template for required variables.
 
 ### Run the Development Server
 
@@ -379,7 +448,7 @@ GEMINI_MODEL=gemini-2.0-flash
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) in your browser.
+Open [http://localhost:3000](http://localhost:3000) for the landing page, or go directly to [http://localhost:3000/app](http://localhost:3000/app) for the tool.
 
 ### Production Build
 
@@ -393,6 +462,42 @@ npm start
 ```bash
 npm run lint
 ```
+
+---
+
+## Supabase Setup
+
+Follow these steps once to enable Google Sign-In and analysis history.
+
+### 1. Create a Supabase project
+
+1. Go to [supabase.com/dashboard](https://supabase.com/dashboard) and create a new project.
+2. Copy the **Project URL** and **anon public key** from **Settings → API** into your `.env`.
+
+### 2. Run the database migration
+
+Open **SQL Editor** in the Supabase dashboard and run the contents of:
+
+```
+supabase/migrations/001_analysis_runs.sql
+```
+
+This creates the `analysis_runs` table with Row Level Security (RLS) so each user can only access their own runs.
+
+### 3. Enable Google OAuth
+
+1. In Supabase: **Authentication → Providers → Google** — enable and add your Google OAuth Client ID and Secret.
+2. In [Google Cloud Console](https://console.cloud.google.com/): create OAuth 2.0 credentials (Web application type).
+3. Add the Supabase callback URL from the Google provider settings page to your Google OAuth **Authorized redirect URIs**.
+
+### 4. Configure redirect URLs
+
+In Supabase: **Authentication → URL Configuration**:
+
+| Setting | Development | Production |
+|---------|-------------|------------|
+| **Site URL** | `http://localhost:3000` | `https://your-domain.com` |
+| **Redirect URLs** | `http://localhost:3000/auth/callback` | `https://your-domain.com/auth/callback` |
 
 ---
 
@@ -415,13 +520,21 @@ npm run lint
 Keywords can be entered three ways:
 
 1. **Textarea** — One keyword per line, or comma/semicolon separated
-2. **CSV upload** — Click "Upload CSV" to import a file; first column is used as the keyword
-3. **CSV with header** — Files with a `keyword`, `keywords`, `query`, or `search term` header row are auto-detected
+2. **CSV upload** — Click **Upload CSV** to import a file; the first column is used as the keyword
+3. **CSV with header** — Files with a `keyword`, `keywords`, `query`, or `search term` header row are auto-detected; quoted CSV fields and deduplication are supported
 
 Example CSV:
 
 ```csv
 keyword
+best crm software
+email marketing tools
+project management app
+```
+
+Or single-column without header:
+
+```csv
 best crm software
 email marketing tools
 project management app
@@ -437,21 +550,45 @@ Toggle **Mock Mode** at the top of the dashboard to run analyses with determinis
 
 ---
 
+## Pages & Routes
+
+| Route | Page | Description |
+|-------|------|-------------|
+| `/` | Landing | Marketing page — problem statement, features, CTAs |
+| `/app` | Tool | MVP dashboard — run analyses, view results, history |
+| `/tutorial` | Tutorial | Step-by-step usage guide and results interpretation |
+
+Google OAuth redirects to `/app` after sign-in.
+
+---
+
 ## Usage Guide
 
-### Step 1 — Configure Targets
+Visit the [tutorial page](/tutorial) for a detailed walkthrough of every dashboard section. Quick start:
+
+### Step 1 — Open the tool
+
+Go to **`/app`** (or click **Launch App** / **Try the Tool** from the landing page).
+
+### Step 2 — Sign In (recommended)
+
+Click **Sign in with Google** in the header. Signing in enables automatic history saving. You can still run analyses as a guest, but runs won't be persisted.
+
+### Step 3 — Configure Targets
+
+On the **New Analysis** tab:
 
 1. Enter the **client website domain** (e.g., `acme-corp.com`)
 2. Add up to **4 competitor domains**
 3. Select the **target geographic market**
-4. Enter or upload your **keyword list**
+4. Enter or upload your **keyword list** (textarea or CSV)
 
-### Step 2 — Choose Mode
+### Step 4 — Choose Mode
 
 - **Mock Mode ON** — Instant results with sample data (default for first run)
 - **Mock Mode OFF** — Live DataForSEO queries (requires credentials in `.env`)
 
-### Step 3 — Run Analysis
+### Step 5 — Run Analysis
 
 Click **Run Competitive Analysis**. The system will:
 
@@ -461,11 +598,78 @@ Click **Run Competitive Analysis**. The system will:
 - Batch-fetch search volume, competition, and CPC
 - Generate AI strategic insights
 - Render the full dashboard
+- **Auto-save to history** if you are signed in
 
-### Step 4 — Review & Export
+### Step 6 — Review & Export
 
 - Review the **Executive Visualization Panel** — KPIs, charts, tables, and insights
-- Click **Export PDF** in the header to download a branded client report
+- Click **Export PDF** to download a branded client report
+
+### Step 7 — Browse History
+
+Switch to the **History** tab to:
+
+- See all past runs with client domain, keyword count, location, volume, and date
+- Click any run to open the **complete dashboard snapshot**
+- Export PDF from historical runs
+- Delete runs you no longer need
+
+---
+
+## Authentication & History
+
+### How auth works
+
+| Component | Role |
+|-----------|------|
+| `AuthProvider` | Wraps the app; tracks user session via Supabase `onAuthStateChange` |
+| `AuthButton` | Sign in with Google / sign out UI in the header |
+| `middleware.js` | Refreshes auth cookies on every request |
+| `app/auth/callback/route.js` | Handles OAuth redirect and exchanges code for session |
+
+### What gets saved
+
+When a signed-in user completes an analysis, the full response is stored in Supabase:
+
+- Client and competitor domains
+- Location and keyword count
+- Original keyword list (raw text)
+- Mock mode flag
+- **Complete `results` JSON** — metrics, chart data, keyword rows, AI insights, bucket labels
+
+This means historical runs replay the exact dashboard without re-querying DataForSEO or Gemini.
+
+### Access control
+
+- **Row Level Security (RLS)** ensures users only see their own runs
+- History API routes return `401 Unauthorized` for unauthenticated requests
+- Guest users can run analyses but receive a prompt to sign in for history saving
+
+---
+
+## Database Schema
+
+### `analysis_runs` table
+
+| Column | Type | Description |
+|--------|------|-------------|
+| `id` | `uuid` | Primary key |
+| `user_id` | `uuid` | FK to `auth.users` — owner of the run |
+| `client_domain` | `text` | Normalized client domain |
+| `competitor_domains` | `text[]` | Array of competitor domains |
+| `location_code` | `integer` | DataForSEO location code |
+| `location_label` | `text` | Human-readable location name |
+| `keyword_count` | `integer` | Number of keywords analyzed |
+| `keywords_raw` | `text` | Original keyword input string |
+| `mock_mode` | `boolean` | Whether mock data was used |
+| `results` | `jsonb` | Full analysis response payload |
+| `created_at` | `timestamptz` | When the run was saved |
+
+### RLS policies
+
+- **SELECT** — Users can view only their own runs
+- **INSERT** — Users can insert runs linked to their own `user_id`
+- **DELETE** — Users can delete only their own runs
 
 ---
 
@@ -473,7 +677,7 @@ Click **Run Competitive Analysis**. The system will:
 
 ### `POST /api/analyze`
 
-Runs a full competitive analysis.
+Runs a full competitive analysis. Auto-saves to history when the request comes from an authenticated session.
 
 **Request body:**
 
@@ -487,44 +691,27 @@ Runs a full competitive analysis.
 }
 ```
 
-**Success response (200):**
+**Success response (200)** — includes standard analysis fields plus:
 
 ```json
 {
   "success": true,
   "mockMode": true,
-  "meta": {
-    "clientDomain": "acme-corp.com",
-    "competitorDomains": ["hubspot.com", "salesforce.com"],
-    "locationCode": 2840,
-    "locationLabel": "United States",
-    "keywordCount": 2,
-    "analyzedAt": "2026-07-11T09:30:00.000Z"
-  },
-  "metrics": {
-    "top1Leader": { "label": "Client", "domain": "acme-corp.com", "count": 1 },
-    "totalAiOverviews": 1,
-    "snippetLeaderboard": [{ "domain": "hubspot.com", "label": "Competitor 1", "wins": 1 }],
-    "volume": {
-      "totalMonthlyVolume": 45000,
-      "averageMonthlyVolume": 22500,
-      "keywordsWithVolume": 2,
-      "topKeywordByVolume": { "keyword": "best crm software", "searchVolume": 30000 },
-      "volumeChartData": []
-    }
-  },
+  "historyId": "uuid-of-saved-run-or-null",
+  "savedToHistory": true,
+  "meta": { "..." },
+  "metrics": { "..." },
   "competitors": [],
   "keywordRows": [],
   "chartData": [],
-  "bucketLabels": ["Top 1", "Rank 2-5", "Rank 6-10", "Rank 11-30", "Rank 31-50", "Rank 51+"],
-  "bucketKeys": ["top1", "rank2to5", "rank6to10", "rank11to30", "rank31to50", "rank51plus"],
-  "insights": {
-    "competitiveGap": "...",
-    "serpRealEstate": "...",
-    "recommendation": "..."
-  }
+  "insights": { "..." }
 }
 ```
+
+| Field | Description |
+|-------|-------------|
+| `historyId` | UUID of the saved run, or `null` if not signed in or save failed |
+| `savedToHistory` | `true` if the run was persisted to Supabase |
 
 **Error responses:**
 
@@ -533,6 +720,78 @@ Runs a full competitive analysis.
 | 400 | Missing client URL or keywords |
 | 502 | DataForSEO API failure (includes hint to enable Mock Mode) |
 | 500 | Unexpected server error |
+
+---
+
+### `GET /api/history`
+
+Returns a summary list of the authenticated user's saved runs.
+
+**Response (200):**
+
+```json
+{
+  "runs": [
+    {
+      "id": "uuid",
+      "clientDomain": "acme-corp.com",
+      "competitorDomains": ["hubspot.com"],
+      "locationLabel": "United States",
+      "keywordCount": 5,
+      "mockMode": false,
+      "createdAt": "2026-07-11T09:30:00.000Z",
+      "totalMonthlyVolume": 45000,
+      "top1Leader": "Client"
+    }
+  ]
+}
+```
+
+| Status | Condition |
+|--------|-----------|
+| 401 | Not authenticated |
+| 503 | Supabase not configured |
+
+---
+
+### `GET /api/history/[id]`
+
+Returns a single run with the full dashboard payload.
+
+**Response (200):**
+
+```json
+{
+  "id": "uuid",
+  "clientDomain": "acme-corp.com",
+  "competitorDomains": ["hubspot.com"],
+  "locationLabel": "United States",
+  "keywordCount": 5,
+  "keywordsRaw": "best crm software\n...",
+  "mockMode": false,
+  "createdAt": "2026-07-11T09:30:00.000Z",
+  "results": { "...full analysis response..." }
+}
+```
+
+| Status | Condition |
+|--------|-----------|
+| 401 | Not authenticated |
+| 404 | Run not found or not owned by user |
+| 503 | Supabase not configured |
+
+---
+
+### `DELETE /api/history/[id]`
+
+Deletes a saved run. Users can only delete their own runs.
+
+**Response (200):** `{ "success": true }`
+
+| Status | Condition |
+|--------|-----------|
+| 401 | Not authenticated |
+| 503 | Supabase not configured |
 
 ---
 
@@ -553,7 +812,19 @@ vercel env add DATAFORSEO_LOGIN
 vercel env add DATAFORSEO_PASSWORD
 vercel env add GEMINI_API_KEY
 vercel env add GEMINI_MODEL
+vercel env add NEXT_PUBLIC_SUPABASE_URL
+vercel env add NEXT_PUBLIC_SUPABASE_ANON_KEY
 ```
+
+After deploying, update Supabase **URL Configuration** with your production domain and add `https://your-domain.com/auth/callback` to redirect URLs.
+
+### `.gitignore`
+
+The repository excludes build artifacts, dependencies, secrets, and OS/IDE files:
+
+- `node_modules/`, `.next/`, `out/`
+- `.env`, `.env.local`, and other env variants (`.env.example` is tracked)
+- `.vercel`, logs, cache files, OS and IDE directories
 
 ---
 
@@ -561,13 +832,13 @@ vercel env add GEMINI_MODEL
 
 Potential enhancements for future iterations:
 
-- **Historical tracking** — Store snapshots over time for trend analysis
+- **Trend analysis** — Compare multiple historical runs for the same client over time
 - **Parallel SERP fetching** — Reduce analysis time for large keyword sets
 - **Keyword limit warnings** — Alert users when keyword count exceeds cost/time thresholds
 - **Additional SERP features** — People Also Ask, Local Pack, Shopping results
 - **White-label PDF branding** — Agency logo and color customization
 - **Scheduled reports** — Automated weekly/monthly competitive snapshots
-- **Team collaboration** — Saved analyses and shared report links
+- **Team workspaces** — Shared history across agency team members
 
 ---
 
@@ -575,11 +846,11 @@ Potential enhancements for future iterations:
 
 | Role | How They Use It |
 |------|----------------|
-| **Agency pitch teams** | Generate prospect competitive reports before sales calls |
-| **SEO strategists** | Identify content gaps and SERP feature opportunities |
+| **Agency pitch teams** | Generate prospect competitive reports before sales calls; revisit past pitch analyses from History |
+| **SEO strategists** | Identify content gaps and SERP feature opportunities; compare runs over time |
 | **Account managers** | Deliver quarterly visibility reviews to retained clients |
 | **Marketing directors** | Understand share-of-voice vs. competitors without reading raw rank data |
-| **Business development** | Demo competitive intelligence capabilities without live API costs |
+| **Business development** | Demo competitive intelligence capabilities without live API costs (Mock Mode) |
 | **Consultants / freelancers** | Produce professional deliverables with minimal tooling overhead |
 
 ---
