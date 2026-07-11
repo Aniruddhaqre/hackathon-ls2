@@ -20,6 +20,8 @@ import {
   aggregateResults,
   buildPercentageChartData,
 } from "@/lib/serp-processor";
+import { createClient } from "@/lib/supabase/server";
+import { saveAnalysisRun } from "@/lib/save-analysis-run";
 
 export async function POST(request) {
   try {
@@ -126,7 +128,7 @@ export async function POST(request) {
       clientDomain
     );
 
-    return NextResponse.json({
+    const responseData = {
       success: true,
       mockMode,
       meta: {
@@ -149,6 +151,33 @@ export async function POST(request) {
       bucketLabels: BUCKET_LABELS,
       bucketKeys: BUCKET_KEYS,
       insights,
+    };
+
+    let historyId = null;
+    try {
+      const supabase = await createClient();
+      if (supabase) {
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+
+        if (user) {
+          const saved = await saveAnalysisRun(supabase, user.id, {
+            keywordsRaw,
+            mockMode,
+            responseData,
+          });
+          historyId = saved.id;
+        }
+      }
+    } catch (saveError) {
+      console.error("[analyze] history save failed:", saveError);
+    }
+
+    return NextResponse.json({
+      ...responseData,
+      historyId,
+      savedToHistory: Boolean(historyId),
     });
   } catch (error) {
     console.error("[analyze] error:", error);
